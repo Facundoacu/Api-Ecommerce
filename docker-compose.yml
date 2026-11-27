@@ -1,0 +1,29 @@
+# Levanta los servicios que necesita la API para funcionar en tu máquina.
+# Por ahora solo PostgreSQL. Más adelante sumamos Redis acá mismo.
+#
+# Comandos:
+#   docker compose up -d     -> levanta la base en segundo plano
+#   docker compose ps        -> ver si está corriendo
+#   docker compose down      -> la apaga (los datos se conservan)
+#   docker compose down -v   -> la apaga y BORRA los datos
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: ecommerce-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: root
+      POSTGRES_DB: ecommercePlatform
+    ports:
+      - "5433:5432"            # puerto_de_tu_pc:puerto_del_contenedor
+    volumes:
+      - postgres_data:/var/lib/postgresql/data   # los datos sobreviven aunque apagues el contenedor
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U root -d ecommercePlatform"]
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

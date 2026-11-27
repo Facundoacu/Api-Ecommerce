@@ -1,0 +1,26 @@
+# Dependencias
+node_modules/
+
+# Compilado
+dist/
+
+# Cliente de Prisma generado (se regenera con "npx prisma generate")
+src/generated/
+
+# Variables de entorno (NUNCA subirlas)
+.env
+.env.*
+!.env.example
+
+# Tests
+coverage/
+
+# Logs y sistema
+*.log
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/

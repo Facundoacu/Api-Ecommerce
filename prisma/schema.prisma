@@ -1,0 +1,310 @@
+// =====================================================================
+//  ESQUEMA DE BASE DE DATOS - E-COMMERCE GENÉRICO
+//  Sirve para cualquier rubro: mates, yerbas, suplementos, ropa, etc.
+//
+//  Comandos útiles:
+//    npx prisma format                    -> ordena y alinea este archivo
+//    npx prisma validate                  -> revisa que no tenga errores
+//    npx prisma migrate dev --name xxx    -> aplica cambios a la base
+//    npx prisma generate                  -> genera el cliente TypeScript
+//    npx prisma studio                    -> abre una web para ver/editar datos
+// =====================================================================
+
+// Genera el código TypeScript para consultar la base desde NestJS.
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs" // NestJS compila a CommonJS por defecto
+}
+
+// Motor de base de datos. La URL de conexión está en prisma.config.ts (lee el .env).
+datasource db {
+  provider = "postgresql"
+}
+
+// =====================================================================
+//  ENUMS: valores fijos permitidos para un campo
+// =====================================================================
+
+enum Role {
+  CUSTOMER // cliente que compra
+  ADMIN // dueño de la tienda: carga productos, ve órdenes
+}
+
+enum OrderStatus {
+  PENDING // creada, esperando pago
+  PAID // pago aprobado
+  PREPARING // armando el pedido
+  SHIPPED // despachado
+  DELIVERED // entregado
+  CANCELLED // cancelada
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REFUNDED
+  CANCELLED
+}
+
+enum PaymentProvider {
+  MERCADOPAGO
+  TRANSFER // transferencia bancaria manual
+  CASH // efectivo / retiro en local
+}
+
+// =====================================================================
+//  CONFIGURACIÓN DE LA TIENDA
+//  Una sola fila. Es lo que cambia al adaptar la API a otro cliente.
+// =====================================================================
+
+model StoreSettings {
+  id                    Int      @id @default(1) // siempre 1: hay una sola tienda
+  name                  String // "Mates del Sur", "Suple Fit"...
+  description           String?
+  logoUrl               String?
+  currency              String   @default("ARS")
+  contactEmail          String?
+  contactPhone          String?
+  shippingCost          Decimal  @default(0) @db.Decimal(12, 2)
+  freeShippingThreshold Decimal? @db.Decimal(12, 2) // envío gratis desde este monto
+  updatedAt             DateTime @updatedAt
+
+  @@map("store_settings")
+}
+
+// =====================================================================
+//  USUARIOS
+// =====================================================================
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String // NUNCA guardar la contraseña en texto plano
+  firstName    String
+  lastName     String
+  phone        String?
+  role         Role     @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relaciones (no son columnas, Prisma las usa para navegar)
+  addresses Address[]
+  cart      Cart?
+  orders    Order[]
+
+  @@map("users")
+}
+
+model Address {
+  id         String   @id @default(uuid())
+  userId     String
+  label      String? // "Casa", "Trabajo"
+  street     String
+  number     String
+  apartment  String?
+  city       String
+  province   String
+  postalCode String
+  notes      String?
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  // onDelete: Cascade -> si se borra el usuario, se borran sus direcciones
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId]) // PostgreSQL no indexa las claves foráneas solo
+  @@map("addresses")
+}
+
+// =====================================================================
+//  CATÁLOGO
+// =====================================================================
+
+// Categorías en árbol: "Mates" > "Mates de calabaza"
+model Category {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique // versión para URL: "mates-de-calabaza"
+  description String?
+  imageUrl    String?
+  parentId    String? // null = categoría principal
+  position    Int      @default(0) // orden en el menú
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relación consigo misma: una categoría tiene un padre y muchos hijos
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@index([parentId])
+  @@map("categories")
+}
+
+// El producto "general": "Mate Imperial"
+model Product {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  description String?
+  brand       String?
+  categoryId  String?
+  // Atributos libres según el rubro. Ejemplos:
+  //   mate:        { "material": "calabaza", "virola": "alpaca" }
+  //   suplemento:  { "tipo": "proteína", "porciones": 30 }
+  attributes  Json?
+  isActive    Boolean  @default(true)
+  isFeatured  Boolean  @default(false) // destacado en la home
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  variants ProductVariant[]
+  images   ProductImage[]
+
+  @@index([categoryId])
+  @@map("products")
+}
+
+// Lo que realmente se compra: "Mate Imperial - Virola de alpaca - Negro"
+// Cada variante tiene su propio precio y stock.
+model ProductVariant {
+  id             String   @id @default(uuid())
+  productId      String
+  sku            String   @unique // código interno de stock
+  name           String // "1kg - Chocolate", "Talle M - Negro"
+  // Decimal y no Float: los Float pierden precisión (0.1 + 0.2 != 0.3)
+  price          Decimal  @db.Decimal(12, 2)
+  compareAtPrice Decimal? @db.Decimal(12, 2) // precio "antes" para mostrar descuento
+  stock          Int      @default(0)
+  attributes     Json? // { "sabor": "chocolate", "peso": "1kg" }
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+model ProductImage {
+  id        String  @id @default(uuid())
+  productId String
+  url       String
+  alt       String? // texto alternativo (accesibilidad y SEO)
+  position  Int     @default(0) // la 0 es la principal
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_images")
+}
+
+// =====================================================================
+//  CARRITO
+// =====================================================================
+
+model Cart {
+  id        String   @id @default(uuid())
+  userId    String   @unique // un carrito por usuario (relación 1 a 1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        String   @id @default(uuid())
+  cartId    String
+  variantId String
+  quantity  Int
+  createdAt DateTime @default(now())
+
+  cart    Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  // La misma variante no puede estar dos veces en el carrito: se suma la cantidad
+  @@unique([cartId, variantId])
+  @@map("cart_items")
+}
+
+// =====================================================================
+//  ÓRDENES Y PAGOS
+// =====================================================================
+
+model Order {
+  id           String      @id @default(uuid())
+  orderNumber  Int         @unique @default(autoincrement()) // número legible: #1001
+  userId       String
+  status       OrderStatus @default(PENDING)
+  subtotal     Decimal     @db.Decimal(12, 2)
+  shippingCost Decimal     @default(0) @db.Decimal(12, 2)
+  discount     Decimal     @default(0) @db.Decimal(12, 2)
+  total        Decimal     @db.Decimal(12, 2)
+
+  // "Foto" de la dirección al momento de comprar.
+  // Si el usuario después edita o borra su dirección, la orden no cambia.
+  shippingAddress Json
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // onDelete: Restrict -> no se puede borrar un usuario con órdenes (son registros contables)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items    OrderItem[]
+  payments Payment[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  variantId String? // puede quedar null si después se borra la variante
+
+  // "Foto" del producto al momento de la compra.
+  // Si mañana cambia el precio o el nombre, la orden vieja no se altera.
+  productName String
+  variantName String
+  sku         String
+  unitPrice   Decimal @db.Decimal(12, 2)
+  quantity    Int
+
+  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([variantId])
+  @@map("order_items")
+}
+
+// Una orden puede tener varios intentos de pago (ej: uno rechazado y otro aprobado)
+model Payment {
+  id          String          @id @default(uuid())
+  orderId     String
+  provider    PaymentProvider
+  status      PaymentStatus   @default(PENDING)
+  amount      Decimal         @db.Decimal(12, 2)
+  externalId  String?         @unique // ID que devuelve Mercado Pago (evita procesar el mismo pago dos veces)
+  rawResponse Json? // respuesta completa del proveedor, útil para depurar
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("payments")
+}
