@@ -1,18 +1,23 @@
 // Servicio de autenticación: registro y login.
 // La contraseña NUNCA se guarda ni se devuelve: se guarda su hash (bcrypt).
 import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { JwtPayload } from './jwt-payload.interface';
 
 // Costo de bcrypt: cuántas vueltas hace el algoritmo. 10 ≈ 100 ms por hash.
 const SALT_ROUNDS = 10;
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwtService: JwtService,
+  ) {}
 
   async register(dto: RegisterDto) {
     const { password, ...data } = dto;
@@ -42,8 +47,23 @@ export class AuthService {
       throw new UnauthorizedException('Email o contraseña incorrectos'); // 401
     }
 
-    // Temporal: en el próximo paso, el login va a devolver un token JWT en lugar del usuario.
+    // El token lleva el id, el email y el rol. Se firma con JWT_SECRET: si alguien lo modifica
+    // (por ejemplo, cambia "CUSTOMER" por "ADMIN"), la firma deja de coincidir y el guard lo rechaza.
+    const payload: JwtPayload = { sub: user.id, email: user.email, role: user.role };
+    const accessToken = await this.jwtService.signAsync(payload);
+
     const { passwordHash, ...safeUser } = user;
-    return safeUser;
+    return { accessToken, tokenType: 'Bearer', user: safeUser };
+  }
+
+  // Datos del usuario logueado. Se buscan en la base (y no solo en el token)
+  // para devolver la info actualizada y cortar si la cuenta fue desactivada.
+  async me(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      omit: { passwordHash: true },
+    });
+    if (!user || !user.isActive) throw new UnauthorizedException('La cuenta no existe o está desactivada');
+    return user;
   }
 }

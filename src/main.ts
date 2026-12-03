@@ -29,8 +29,11 @@ async function bootstrap() {
     .setTitle('E-commerce API')
     .setDescription('API REST de e-commerce genérica')
     .setVersion('0.1.0')
+    .addBearerAuth() // agrega el botón "Authorize" para pegar el token
     .build();
-  SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config));
+  SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config), {
+    swaggerOptions: { persistAuthorization: true }, // el token no se pierde al recargar la página
+  });
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port);
