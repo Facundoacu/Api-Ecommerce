@@ -6,6 +6,7 @@ import { CategoriesModule } from './categories/categories.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProductsModule } from './products/products.module';
 import { StoreSettingsModule } from './store-settings/store-settings.module';
+import { AuthModule } from './auth/auth.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { StoreSettingsModule } from './store-settings/store-settings.module';
     CategoriesModule,
     ProductsModule,
     StoreSettingsModule,
+    AuthModule,
   ],
 })
 export class AppModule {}
