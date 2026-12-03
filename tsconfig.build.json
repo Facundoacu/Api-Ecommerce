@@ -1,0 +1,9 @@
+{
+  // Lo que usa "nest build" / "nest start": compila solo src/, sin los tests.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./src"               // así el resultado queda en dist/main.js y no en dist/src/main.js
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist", "test", "**/*.spec.ts"]
+}

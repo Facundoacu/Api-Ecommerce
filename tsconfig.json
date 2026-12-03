@@ -1,0 +1,27 @@
+{
+  // Configuración de TypeScript: cómo se compila el código de src/ a JavaScript.
+  "compilerOptions": {
+    "target": "ES2023",              // versión de JavaScript que genera (Node 22 la soporta entera)
+    "module": "nodenext",            // sistema de módulos de Node (CommonJS, porque package.json no dice "type": "module")
+    "moduleResolution": "nodenext",
+    "rootDir": "./",
+    "outDir": "./dist",              // dónde queda el JavaScript compilado
+    "sourceMap": true,               // permite ver errores con la línea del .ts original
+    "declaration": false,
+    "removeComments": true,
+    "incremental": true,
+
+    // NestJS funciona con decoradores (@Controller, @Get, @Injectable...).
+    // Estas dos opciones son obligatorias para que funcionen.
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+
+    "strict": true,                  // chequeos estrictos de tipos
+    "strictPropertyInitialization": false, // los DTO declaran propiedades sin valor inicial
+    "esModuleInterop": true,
+    "skipLibCheck": true,            // no revisa los tipos de node_modules (compila más rápido)
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node", "jest"]
+  },
+  "include": ["src", "test"]
+}
