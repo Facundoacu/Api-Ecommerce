@@ -144,7 +144,8 @@ export class CartService {
     if (quantity > stock) {
       if (stock === 0) throw new BadRequestException('No hay stock de este producto');
       const detail = inCart > 0 ? ` y ya tenés ${inCart} en el carrito` : '';
-      throw new BadRequestException(`Solo quedan ${stock} unidades${detail}`);
+      const left = stock === 1 ? 'Solo queda 1 unidad' : `Solo quedan ${stock} unidades`;
+      throw new BadRequestException(`${left}${detail}`);
     }
   }
 }

@@ -8,6 +8,7 @@ import { ProductsModule } from './products/products.module';
 import { StoreSettingsModule } from './store-settings/store-settings.module';
 import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
+import { OrdersModule } from './orders/orders.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { CartModule } from './cart/cart.module';
     StoreSettingsModule,
     AuthModule,
     CartModule,
+    OrdersModule,
   ],
 })
 export class AppModule {}
