@@ -27,6 +27,7 @@ export class PaymentsService {
   private readonly preferences: Preference;
   private readonly mpPayments: Payment;
   private readonly publicUrl?: string;
+  private readonly frontendUrl: string;
   private readonly paymentMinutes: number;
 
   constructor(
@@ -42,6 +43,8 @@ export class PaymentsService {
     this.preferences = new Preference(client);
     this.mpPayments = new Payment(client);
     this.publicUrl = config.get<string>('API_PUBLIC_URL')?.replace(/\/$/, '') || undefined;
+    // A dónde vuelve el cliente después de pagar: la página del frontend (la primera si hay varias).
+    this.frontendUrl = (config.get<string>('FRONTEND_URL') ?? 'http://localhost:5173').split(',')[0].replace(/\/$/, '');
     this.paymentMinutes = Number(config.get('ORDER_PAYMENT_MINUTES', 30));
 
     if (!this.publicUrl) {
@@ -91,15 +94,18 @@ export class PaymentsService {
         expires: true,
         expiration_date_to: expiresAt.toISOString(),
         statement_descriptor: settings?.name.slice(0, 22), // lo que aparece en el resumen de la tarjeta
-        ...(this.publicUrl && {
-          notification_url: `${this.publicUrl}/api/payments/webhook`,
-          back_urls: {
-            success: `${this.publicUrl}/api/payments/return/success`,
-            failure: `${this.publicUrl}/api/payments/return/failure`,
-            pending: `${this.publicUrl}/api/payments/return/pending`,
-          },
-          auto_return: 'approved', // si se aprueba, vuelve solo a "success"
-        }),
+        // Webhook: Mercado Pago avisa a la API (por eso necesita la URL pública de ngrok)
+        ...(this.publicUrl && { notification_url: `${this.publicUrl}/api/payments/webhook` }),
+        // Vuelta del cliente: a la página de resultado del FRONTEND. Mercado Pago le agrega a la URL
+        // datos como ?status=approved&external_reference=<id de la orden>.
+        back_urls: {
+          success: `${this.frontendUrl}/compra/resultado`,
+          failure: `${this.frontendUrl}/compra/resultado`,
+          pending: `${this.frontendUrl}/compra/resultado`,
+        },
+        // auto_return (volver solo, sin que el cliente toque "Volver al sitio") solo se acepta con
+        // direcciones https. Con http://localhost el cliente vuelve con el botón de Mercado Pago.
+        ...(this.frontendUrl.startsWith('https://') && { auto_return: 'approved' }),
       },
     });
 
