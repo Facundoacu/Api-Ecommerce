@@ -31,3 +31,6 @@ settings.local.json
 
 # Caché de compilación de TypeScript
 *.tsbuildinfo
+
+# Imágenes subidas desde el panel (no se versionan)
+uploads/

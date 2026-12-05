@@ -2,8 +2,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsInt, IsOptional, IsString, IsUrl, MaxLength, Min } from 'class-validator';
 
 export class CreateImageDto {
-  @ApiProperty({ example: 'https://res.cloudinary.com/demo/mate-imperial.jpg' })
-  @IsUrl()
+  @ApiProperty({ example: 'https://images.unsplash.com/photo-123?w=800' })
+  // require_tld: false -> acepta también las subidas locales (http://localhost:3000/uploads/...)
+  @IsUrl({ require_tld: false, require_protocol: true, protocols: ['http', 'https'] }, { message: 'url debe ser una dirección http o https válida' })
   url: string;
 
   @ApiPropertyOptional({ example: 'Mate imperial con virola de alpaca', description: 'Texto alternativo (accesibilidad y SEO)' })
