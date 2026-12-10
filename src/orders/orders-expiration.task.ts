@@ -1,14 +1,14 @@
 // Tarea programada: cada 5 minutos cancela las órdenes PENDING que vencieron sin pagarse.
 // Al cancelarlas, changeStatus devuelve el stock: así una orden abandonada no "secuestra"
 // unidades para siempre.
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrdersService } from './orders.service';
 
 @Injectable()
-export class OrdersExpirationTask {
+export class OrdersExpirationTask implements OnApplicationBootstrap {
   private readonly logger = new Logger(OrdersExpirationTask.name);
   private readonly paymentMinutes: number;
 
@@ -18,6 +18,12 @@ export class OrdersExpirationTask {
     config: ConfigService,
   ) {
     this.paymentMinutes = Number(config.get('ORDER_PAYMENT_MINUTES', 30));
+  }
+
+  // Al arrancar la API también se revisa: si estuvo apagada días, las órdenes vencidas se cancelan
+  // enseguida y no quedan como "pendientes" hasta el próximo ciclo de 5 minutos.
+  onApplicationBootstrap() {
+    void this.cancelExpiredOrders();
   }
 
   @Cron(CronExpression.EVERY_5_MINUTES)

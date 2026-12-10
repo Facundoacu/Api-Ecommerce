@@ -3,6 +3,7 @@
 // Una orden es un REGISTRO HISTÓRICO: guarda una "foto" de los productos, precios y dirección
 // del momento de la compra. Si mañana cambia un precio, las órdenes viejas no se modifican.
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '../generated/prisma/client';
 import { OrderStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
@@ -28,7 +29,22 @@ const ORDER_INCLUDE = {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly paymentMinutes: number;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    config: ConfigService,
+  ) {
+    this.paymentMinutes = Number(config.get('ORDER_PAYMENT_MINUTES', 30));
+  }
+
+  // Hasta cuándo se puede pagar una orden pendiente (después, la tarea de vencimiento la cancela).
+  // Se agrega a la respuesta para que el frontend lo muestre: "Pagá antes de las 15:42".
+  private withPayBefore<T extends { status: OrderStatus; createdAt: Date }>(order: T) {
+    const payBefore =
+      order.status === 'PENDING' ? new Date(order.createdAt.getTime() + this.paymentMinutes * 60_000) : null;
+    return { ...order, payBefore };
+  }
 
   // ------------------------------------------------------------------ crear
 
@@ -107,21 +123,22 @@ export class OrdersService {
       // 6) Vaciar el carrito.
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
 
-      return order;
+      return this.withPayBefore(order);
     });
   }
 
   // ------------------------------------------------------------------ cliente
 
-  findMine(userId: string, query: QueryOrdersDto) {
-    return this.paginate({ userId, status: query.status }, query);
+  async findMine(userId: string, query: QueryOrdersDto) {
+    const page = await this.paginate({ userId, status: query.status }, query);
+    return { ...page, data: page.data.map((order) => this.withPayBefore(order)) };
   }
 
   // Solo encuentra la orden si es del usuario: si es de otro, 404 (no se revela que existe).
   async findMineById(userId: string, id: string) {
     const order = await this.prisma.order.findFirst({ where: { id, userId }, include: ORDER_INCLUDE });
     if (!order) throw new NotFoundException('La orden no existe');
-    return order;
+    return this.withPayBefore(order);
   }
 
   // El cliente solo puede cancelar mientras la orden está PENDING (todavía no pagó).
@@ -135,8 +152,13 @@ export class OrdersService {
 
   // ------------------------------------------------------------------ admin
 
+  // El admin ve además quién compró y el último intento de pago de cada orden
   findAll(query: QueryOrdersDto) {
-    return this.paginate({ status: query.status }, query);
+    return this.paginate({ status: query.status }, query, {
+      items: true,
+      user: { select: { id: true, email: true, firstName: true, lastName: true, phone: true } },
+      payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, provider: true, createdAt: true } },
+    });
   }
 
   async findOne(id: string) {
@@ -200,11 +222,15 @@ export class OrdersService {
     return settings.shippingCost;
   }
 
-  private async paginate(where: Prisma.OrderWhereInput, { page, limit }: QueryOrdersDto) {
+  private async paginate(
+    where: Prisma.OrderWhereInput,
+    { page, limit }: QueryOrdersDto,
+    include: Prisma.OrderInclude = { items: true },
+  ) {
     const [data, total] = await this.prisma.$transaction([
       this.prisma.order.findMany({
         where,
-        include: { items: true },
+        include,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,

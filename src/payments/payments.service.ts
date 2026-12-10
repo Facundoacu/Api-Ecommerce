@@ -61,12 +61,16 @@ export class PaymentsService {
     });
     if (!order) throw new NotFoundException('La orden no existe');
     if (order.status !== 'PENDING') {
-      throw new BadRequestException(`La orden está ${order.status}: solo se pagan órdenes pendientes`);
+      throw new BadRequestException(
+        order.status === 'CANCELLED'
+          ? 'Esta orden se canceló porque venció el plazo de pago (o la cancelaste). Podés volver a comprar los mismos productos.'
+          : 'Esta orden ya está pagada.',
+      );
     }
 
     const expiresAt = new Date(order.createdAt.getTime() + this.paymentMinutes * 60_000);
     if (expiresAt <= new Date()) {
-      throw new BadRequestException('La orden venció. Volvé a armar el carrito y creá una nueva.');
+      throw new BadRequestException('Venció el plazo para pagar esta orden. Podés volver a comprar los mismos productos.');
     }
 
     const settings = await this.prisma.storeSettings.findUnique({ where: { id: 1 } });
